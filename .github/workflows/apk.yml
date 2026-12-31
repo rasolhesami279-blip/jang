@@ -1,0 +1,75 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - name: project
+        run: |
+          mkdir -p app/src/main/assets app/src/main/java/ir/jang
+          f=$(git -c core.quotepath=false log --diff-filter=AM --name-only --pretty=format: -- '*.zip' | grep -m1 'zip')
+          unzip -o "$f" index.html -d app/src/main/assets
+          curl -fL https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js -o app/src/main/assets/three.min.js
+          cat > settings.gradle <<'E'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          E
+          cat > app/build.gradle <<'E'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+            namespace 'ir.jang'
+            compileSdk 35
+            defaultConfig { applicationId 'ir.jang'; minSdk 24; targetSdk 35; versionCode 1; versionName '1.0' }
+          }
+          E
+          cat > app/src/main/AndroidManifest.xml <<'E'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="جنگ زغالی" android:usesCleartextTraffic="true">
+              <activity android:name=".M" android:exported="true"
+                android:configChanges="orientation|screenSize|keyboardHidden"
+                android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          E
+          cat > app/src/main/java/ir/jang/M.java <<'E'
+          package ir.jang;
+          import android.app.*;
+          import android.os.Bundle;
+          import android.webkit.*;
+          import android.widget.EditText;
+          public class M extends Activity {
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              final WebView w = new WebView(this);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              w.getSettings().setAllowFileAccess(true);
+              w.getSettings().setMediaPlaybackRequiresUserGesture(false);
+              w.setWebViewClient(new WebViewClient());
+              w.setWebChromeClient(new WebChromeClient());
+              setContentView(w);
+              final EditText ip = new EditText(this);
+              ip.setHint("آدرس میزبان، مثلا 192.168.43.1");
+              new AlertDialog.Builder(this).setTitle("جنگ زغالی").setView(ip).setCancelable(false)
+                .setPositiveButton("چندنفره", (d, i) -> w.loadUrl("http://" + ip.getText().toString().trim() + ":8000"))
+                .setNegativeButton("تک‌نفره", (d, i) -> w.loadUrl("file:///android_asset/index.html"))
+                .show();
+            }
+          }
+          E
+      - run: gradle :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: {name: jang-zoghali, path: app/build/outputs/apk/debug/app-debug.apk}
